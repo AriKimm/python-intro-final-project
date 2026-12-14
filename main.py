@@ -1,4 +1,6 @@
 import requests
+import csv
+import os
 
 API_URL = 'https://openlibrary.org/search.json'
 
@@ -18,7 +20,7 @@ def fetch_data(search_type, query, limit=20, offset=0):
         return response.json()
     except requests.exceptions.RequestException as e:
         print(f"Error: could not fetch data. {e}")
-        return []
+        return None
 
 
 def process_data(data):
@@ -28,7 +30,7 @@ def process_data(data):
 
     for book in data.get('docs', []):
         parsed_book = {
-            'title': book.get('title', 'Unknown'),
+            'title': book.get('title'),
             'author': book.get('author_name') or ['Unknown'],
             'year': book.get('first_publish_year'),
             'subjects': book.get('subject') or [],
@@ -37,6 +39,50 @@ def process_data(data):
         books.append(parsed_book)
     return books
 
+def clean_data(records):
+    '''Cleans book records before exporting to CSV.
+    Skips records without title and deals with missing values.'''
+
+    cleaned = []
+
+    for record in records:
+        title = record.get('title')
+
+        if not title or not title.strip():
+            continue
+
+        author = ', '.join(record.get('author') or ['Unknown'])
+
+        year_value = record.get('year')
+
+        try:
+            year = int(year_value)
+        except (ValueError, TypeError):
+            year = ''
+
+        #Convert subject list to one CSV string.
+        subjects_value = record.get('subjects')
+
+        if subjects_value:
+            subjects = '; '.join(subjects_value)
+        else:
+            subjects = 'Unknown'
+
+        pages_value = record.get('pages')
+
+        try:
+            pages = int(pages_value)
+        except (ValueError, TypeError):
+            pages = ''
+
+        cleaned.append({
+            'title': title.strip(),
+            'author': author,
+            'year': year,
+            'subjects': subjects,
+            'pages': pages
+        })
+    return cleaned
 
 def display_results(results):
     '''Print results to the terminal in a readable format.'''
@@ -49,11 +95,11 @@ def display_results(results):
         authors = ', '.join(book['author'])
         subjects = ', '.join(book['subjects'][:3])
 
-        print(f'\n{index}. {book['title']}')
-        print(f'   Author: {authors}')
-        print(f'   Year published: {book['year'] or 'Unknown'}')
-        print(f'   Page count: {book['pages'] or 'Unknown'}')
-        print(f'   Subject: {subjects or 'Unknown'}')
+        print(f"\n{index}. {book['title']}")
+        print(f"   Author: {authors}")
+        print(f"   Year published: {book['year'] or 'Unknown'}")
+        print(f"   Page count: {book['pages'] or 'Unknown'}")
+        print(f"   Subject: {subjects or 'Unknown'}")
 
     print(f'\nTotal books displayed: {len(results)}')
 
@@ -134,7 +180,8 @@ def search_books():
         print('A. Next page')
         print('B. Previous page')
         print('C. Filter by decade')
-        print('D. Main Menu')
+        print('D. Export current page to CSV')
+        print('E. Main Menu')
 
         action = input('Choose an option: ').strip().upper()
 
@@ -154,6 +201,10 @@ def search_books():
             filter_by_decade(books)
 
         elif action == 'D':
+            cleaned_books = clean_data(books)
+            export_to_csv(cleaned_books)
+
+        elif action == 'E':
             return
 
         else:
@@ -178,6 +229,31 @@ def main():
         else:
             print('Invalid option. Please choose 1 or 2.')
 
+def export_to_csv(records):
+    '''Export cleaned book records to a CSV file.'''
+
+    if not records:
+        print('Not able to export.')
+        return
+
+    filename = os.path.join(
+        os.getcwd(),
+        'book_search.csv'
+    )
+
+    fieldnames = ['title', 'author', 'year', 'subjects', 'pages']
+
+    try:
+        with open(filename, 'w', newline='', encoding='utf-8') as file:
+            writer = csv.DictWriter(file, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(records)
+
+        print(f'Successfully exported {len(records)} books!')
+        print(f'File saved as: {filename}')
+
+    except OSError as error:
+        print(f'Unable to save CSV file: {error}')
 
 if __name__ == '__main__':
     main()
